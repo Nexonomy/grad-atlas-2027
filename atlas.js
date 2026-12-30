@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),panel=$('panel'),enc=new TextEncoder(),dec=new TextDecoder();
 let db=[],key=null,mode=0,version='',locked=true,dirty=false,menu='all';
-const address='grad-atlas-v1', statuses=['To apply','In progress','Submitted','Interview','Admitted','Rejected','Waitlisted','Withdrawn'],decisions=['Apply','Applied','Backup','Skip'];
+const address='grad-atlas-v1', statuses=['Not started','To apply','In progress','Submitted','Interview','Admitted','Rejected','Waitlisted','Withdrawn'],decisions=['Apply','Applied','Backup','Skip'];
 const checks=['Degree and transcript','Language proof','CV','Motivation letter','References','Portfolio or test','Funding application','Submission receipt'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const options=(arr,v)=>arr.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('');
@@ -32,7 +32,7 @@ async function save(rows){
 }
 function fail(e){$('err').textContent=e.message||'Could not save. Check available browser storage.'}
 async function unlock(token){
- if(!/^[a-f0-9]{64}$/.test(token))throw Error('Paste the complete private link from launch.md.');
+ if(!/^[a-f0-9]{64}$/.test(token))throw Error('Paste the complete access code from launch.md.');
  key=await crypto.subtle.importKey('raw',Uint8Array.from(token.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
  const res=await fetch('workspace.bin',{cache:'no-store'});if(!res.ok)throw Error('Could not load the workspace. Please try again.');
  let source=await read(await res.arrayBuffer());version=localStorage.getItem(address)||'';
@@ -40,8 +40,8 @@ async function unlock(token){
  locked=false;panel.close();for(let id of ['workspace','tabs','actions'])$(id).hidden=false;
  $('unlock').hidden=true;$('decision').innerHTML=options(['All decisions',...decisions]);$('status').innerHTML=options(['All statuses',...statuses]);render()
 }
-$('unlock').onclick=()=>{show('<div class="line"><h2>Unlock workspace</h2><button data-close>Close</button></div><p>Paste the launch link stored in your private repository. It stays on this device.</p><label>Private link<input type="password" autocomplete="off" id="token"></label><div class="buttons"><button id="activate" class="primary">Unlock</button></div>');$('activate').onclick=()=>unlock($('token').value.trim().split('#').pop()).catch(()=>fail(Error('Unable to unlock. Check the link and browser storage.')))};
-$('lock').onclick=()=>location.replace(location.pathname);
+$('unlock').onclick=()=>{show('<div class="line"><h2>Unlock workspace</h2><button data-close>Close</button></div><p>Paste the access code from launch.md in your private repository. It stays on this device.</p><label>Access code<input type="password" autocomplete="off" id="token"></label><div class="buttons"><button id="activate" class="primary">Unlock</button></div>');$('activate').onclick=()=>unlock($('token').value.trim().split('#').pop()).catch(()=>fail(Error('Unable to unlock. Check the link and browser storage.')))};
+$('lock').onclick=()=>location.reload();
 function reset(){for(let id of ['decision','status','area','sort'])$(id).selectedIndex=0;$('query').value='';menu='all'}
 function render(){
  if(locked)return;
@@ -77,7 +77,7 @@ const info=(k,v)=>v?'<h3>'+esc(k)+'</h3><p>'+esc(v)+'</p>':'';
 function edit(r){
  const fresh=!r;r=r||{id:'C'+Date.now().toString().slice(-7),decision:'Apply',status:'To apply',fit:3,outlook:'Unrated',done:[],links:[],notes:'',fee:'',action:'',intake:'2027',date:'',basis:'Personal entry'};
  show('<div class="line"><span class="tag">'+esc(fresh?'NEW PROGRAMME':r.id+' / '+r.country)+'</span><button data-close>Close</button></div><h2>'+esc(fresh?'Add programme':r.uni)+'</h2><p>'+esc(r.title)+'</p><form id="editor">'+(fresh||r.id.startsWith('C')?'<div class="fields">'+input('University','un',r.uni,'text','required')+input('Degree','ti',r.title,'text','required')+input('Country','co',r.country,'text','required')+input('Programme URL','url',r.links[0],'url')+input('Tuition or award','cost',r.fee)+input('Fit / 5','fit',r.fit,'number','min="1" max="5" required')+'</div>':'')+
- '<div class="fields"><label>Decision<select id="de">'+options(decisions,r.decision)+'</select></label><label>Application status<select id="st">'+options(statuses,r.status)+'</select></label>'+input('Deadline','dt',r.date,'date')+input('Submitted on','sub',r.submitted,'date')+input('Intake','intake',r.intake)+input('Award cutoff','adate',r.awardDate,'date')+'</div>'+
+ '<div class="fields"><label>Decision<select id="de">'+options(decisions,r.decision)+'</select></label><label>Application status<select id="st">'+options(statuses,r.status)+'</select></label>'+input('Target date','dt',r.date,'date')+input('Submitted on','sub',r.submitted,'date')+input('Intake','intake',r.intake)+input('Award cutoff','adate',r.awardDate,'date')+'</div>'+
  '<p class="muted">'+esc(r.basis)+' · '+esc(r.route||'Check admission portal')+'</p><label>Notes and next steps<textarea id="nt" rows="3" placeholder="Record a task, result or question…">'+esc(r.notes)+'</textarea></label><h3>Preparation checklist</h3><div class="checks">'+checks.map(x=>'<label><input type="checkbox" name="ck" value="'+x+'" '+(r.done.includes(x)?'checked':'')+'> '+x+'</label>').join('')+'</div>'+
  info('Suggested next step',r.action)+info('Funding and timing',r.timing)+info('Tuition and awards',r.fee)+
  (r.erasmus?'<details open><summary>Erasmus requirements</summary>'+Object.entries(r.erasmus).map(([k,v])=>info(k,v)).join('')+'</details>':'')+
@@ -86,6 +86,7 @@ function edit(r){
  $('editor').onsubmit=e=>{e.preventDefault();const val=k=>$(k).value.trim();
  let x={...r,decision:val('de'),status:val('st'),date:val('dt'),awardDate:val('adate'),submitted:val('sub'),intake:val('intake'),notes:val('nt'),done:new FormData(e.target).getAll('ck')};
  if(x.date!==r.date)x.basis='Edited date';
+ if(['To apply','Not started'].includes(x.status))x.status=x.decision==='Apply'?'To apply':'Not started';
  if(x.status==='Submitted'&&x.decision==='Apply')x.decision='Applied';
  if($('un'))Object.assign(x,{uni:val('un'),title:val('ti'),country:val('co'),fee:val('cost'),fit:+val('fit'),links:safeUrl(val('url'))?[val('url')]:[]});
  save(fresh?[...db,x]:db.map(a=>a.id===x.id?x:a)).catch(fail)}
